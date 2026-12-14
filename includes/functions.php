@@ -1,0 +1,439 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Shared Helper Functions
+ *
+ * Keeps common tasks (XSS escaping, sessions/flash messages, and form validation)
+ * in one place so every page behaves consistently without copy-pasting code.
+ */
+
+// Base URL path in XAMPP (matches c:\xampp\htdocs\student-ms).
+// Using a constant makes links work reliably from both /index.php and /students/create.php.
+const BASE_URL = '/student-ms';
+
+// Allowed gender options (matches the ENUM in database.sql).
+const ALLOWED_GENDERS = ['Male', 'Female', 'Other'];
+
+/**
+ * Starts the PHP session if it hasn't been started yet.
+ * Must run before any HTML is sent to the browser.
+ */
+function ensureSession(): void
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_set_cookie_params([
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        session_start();
+    }
+}
+
+// Start the session right away whenever functions.php is loaded at the top of a page.
+ensureSession();
+
+/**
+ * Escapes output for safe HTML rendering to prevent XSS (Cross-Site Scripting).
+ * Every user-supplied value printed in HTML should go through this function.
+ */
+function e(?string $value): string
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+/**
+ * Stores a one-time notification message in the session (shown after a redirect).
+ */
+function setFlash(string $type, string $message): void
+{
+    ensureSession();
+    $_SESSION['flash'] = [
+        'type' => $type, // e.g. 'success' or 'error'
+        'message' => $message,
+    ];
+}
+
+/**
+ * Reads and removes the one-time flash message so it only appears once.
+ */
+function getFlash(): ?array
+{
+    ensureSession();
+    if (!isset($_SESSION['flash'])) {
+        return null;
+    }
+
+    $flash = $_SESSION['flash'];
+    unset($_SESSION['flash']);
+    return $flash;
+}
+
+/**
+ * Redirects to a path inside the app and stops script execution immediately.
+ */
+function redirect(string $path): never
+{
+    header('Location: ' . BASE_URL . $path);
+    exit;
+}
+
+/**
+ * Returns (and lazily creates) a random CSRF token tied to the current session.
+ */
+function csrfToken(): string
+{
+    ensureSession();
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+
+    return (string) $_SESSION['csrf_token'];
+}
+
+/**
+ * Renders a hidden CSRF input field for POST forms.
+ */
+function csrfField(): string
+{
+    return '<input type="hidden" name="csrf_token" value="' . e(csrfToken()) . '">';
+}
+
+/**
+ * Checks a submitted CSRF token against the session token using timing-safe comparison.
+ */
+function verifyCsrfToken(?string $submittedToken): bool
+{
+    ensureSession();
+    $sessionToken = $_SESSION['csrf_token'] ?? '';
+    if ($sessionToken === '' || $submittedToken === null || $submittedToken === '') {
+        return false;
+    }
+
+    return hash_equals((string) $sessionToken, $submittedToken);
+}
+
+/**
+ * Rejects a POST request if its CSRF token is missing or invalid.
+ */
+function requireValidCsrf(string $redirectPath): void
+{
+    $submitted = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : null;
+    if (!verifyCsrfToken($submitted)) {
+        setFlash('error', 'Security check failed (invalid or expired form token). Please try again.');
+        redirect($redirectPath);
+    }
+}
+
+/**
+ * Validates and cleans student form input on the server.
+ * Never trust browser/HTML validation alone because users can bypass it.
+ *
+ * @param array<int, string> $allowedDepartments Valid department names loaded from the departments table.
+ * @return array{data: array<string, string>, errors: array<string, string>}
+ */
+function validateStudentInput(array $input, array $allowedDepartments): array
+{
+    // Trim whitespace from all fields so accidental leading/trailing spaces don't get saved.
+    $data = [
+        'name' => trim((string) ($input['name'] ?? '')),
+        'email' => trim((string) ($input['email'] ?? '')),
+        'phone' => trim((string) ($input['phone'] ?? '')),
+        'gender' => trim((string) ($input['gender'] ?? '')),
+        'department' => trim((string) ($input['department'] ?? '')),
+    ];
+
+    $errors = [];
+
+    if ($data['name'] === '') {
+        $errors['name'] = 'Please enter the student\'s full name.';
+    } elseif (mb_strlen($data['name']) > 100) {
+        $errors['name'] = 'Name must be 100 characters or fewer.';
+    }
+
+    // Email is optional: only validate format and length when the user provides one.
+    if ($data['email'] !== '') {
+        if (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+            $errors['email'] = 'Please enter a valid email address (e.g. name@example.com).';
+        } elseif (mb_strlen($data['email']) > 150) {
+            $errors['email'] = 'Email must be 150 characters or fewer.';
+        }
+    }
+
+    if ($data['phone'] === '') {
+        $errors['phone'] = 'Please enter a phone number.';
+    } else {
+        // Allow digits, spaces, or dashes when typing, then verify the total digit count is exactly 11.
+        $digitsOnly = preg_replace('/\D/', '', $data['phone']);
+        if (!preg_match('/^[0-9\s\-]+$/', $data['phone']) || strlen($digitsOnly) !== 11) {
+            $errors['phone'] = 'Phone number must be exactly 11 digits (e.g. 01712345678).';
+        }
+    }
+
+    if (!in_array($data['gender'], ALLOWED_GENDERS, true)) {
+        $errors['gender'] = 'Please select a valid gender option.';
+    }
+
+    if (!in_array($data['department'], $allowedDepartments, true)) {
+        $errors['department'] = 'Please select a valid department.';
+    }
+
+    return [
+        'data' => $data,
+        'errors' => $errors,
+    ];
+}
+
+/**
+ * Converts a raw ID from $_GET or $_POST into a positive integer, or null if invalid.
+ * Prevents unexpected input like "?id=abc" or "?id=-5" from reaching SQL queries.
+ */
+function parsePositiveId(mixed $rawId): ?int
+{
+    $id = filter_var($rawId, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1],
+    ]);
+
+    return $id === false ? null : $id;
+}
+
+/**
+ * Fetches a single student record by ID, or returns null if no match exists.
+ */
+function findStudentById(PDO $pdo, int $id): ?array
+{
+    $stmt = $pdo->prepare(
+        'SELECT id, name, email, phone, gender, department, profile_photo, created_at
+         FROM students
+         WHERE id = :id
+         LIMIT 1'
+    );
+    $stmt->execute(['id' => $id]);
+    $student = $stmt->fetch();
+
+    return $student === false ? null : $student;
+}
+
+/**
+ * Checks whether a unique student column (phone or email) is already used by another student.
+ * When editing, pass $excludeId so the student's own current value does not trigger a false error.
+ */
+function studentFieldValueExists(PDO $pdo, string $column, string $value, ?int $excludeId = null): bool
+{
+    if (!in_array($column, ['phone', 'email'], true)) {
+        throw new InvalidArgumentException('Unsupported column check: ' . $column);
+    }
+
+    if ($excludeId === null) {
+        $stmt = $pdo->prepare("SELECT id FROM students WHERE {$column} = :value LIMIT 1");
+        $stmt->execute(['value' => $value]);
+    } else {
+        $stmt = $pdo->prepare("SELECT id FROM students WHERE {$column} = :value AND id != :id LIMIT 1");
+        $stmt->execute(['value' => $value, 'id' => $excludeId]);
+    }
+
+    return $stmt->fetch() !== false;
+}
+
+/**
+ * Escapes SQL LIKE wildcards (% and _) so user search text is matched literally.
+ */
+function escapeLike(string $term): string
+{
+    return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
+}
+
+/**
+ * Builds an admin dashboard URL for a given page number while keeping search & department filters.
+ */
+function pageUrl(int $page, string $search = '', string $department = ''): string
+{
+    $params = ['page' => $page];
+    if ($search !== '') {
+        $params['q'] = $search;
+    }
+    if ($department !== '') {
+        $params['department'] = $department;
+    }
+
+    return BASE_URL . '/admin/index.php?' . http_build_query($params);
+}
+
+/**
+ * Highlights matching search text with <mark> while keeping XSS escaping 100% intact.
+ */
+function highlightMatch(?string $text, string $search): string
+{
+    $text = (string) $text;
+    if ($search === '') {
+        return e($text);
+    }
+
+    // Split case-insensitively on the raw text and keep matched parts at odd indexes.
+    // Escaping each chunk with e() guarantees HTML tags in $text or $search can never execute.
+    $pattern = '/(' . preg_quote($search, '/') . ')/iu';
+    $parts = preg_split($pattern, $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+    if ($parts === false) {
+        return e($text);
+    }
+
+    $output = '';
+    foreach ($parts as $index => $part) {
+        if ($part === '') {
+            continue;
+        }
+        if ($index % 2 === 1) {
+            $output .= '<mark class="bg-amber-200 text-slate-900 rounded px-0.5">' . e($part) . '</mark>';
+        } else {
+            $output .= e($part);
+        }
+    }
+
+    return $output;
+}
+
+/**
+ * Loads all department names alphabetically from the departments table for dropdowns and validation.
+ *
+ * @return array<int, string>
+ */
+function getDepartmentNames(PDO $pdo): array
+{
+    $stmt = $pdo->query('SELECT name FROM departments ORDER BY name ASC');
+    return $stmt->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/**
+ * Fetches a single department row by ID, or returns null if not found.
+ */
+function findDepartmentById(PDO $pdo, int $id): ?array
+{
+    $stmt = $pdo->prepare('SELECT id, name, created_at FROM departments WHERE id = :id LIMIT 1');
+    $stmt->execute(['id' => $id]);
+    $department = $stmt->fetch();
+
+    return $department === false ? null : $department;
+}
+
+/**
+ * Checks whether a department name already exists (optionally excluding a department being edited).
+ */
+function departmentNameExists(PDO $pdo, string $name, ?int $excludeId = null): bool
+{
+    if ($excludeId === null) {
+        $stmt = $pdo->prepare('SELECT id FROM departments WHERE name = :name LIMIT 1');
+        $stmt->execute(['name' => $name]);
+    } else {
+        $stmt = $pdo->prepare('SELECT id FROM departments WHERE name = :name AND id != :id LIMIT 1');
+        $stmt->execute(['name' => $name, 'id' => $excludeId]);
+    }
+
+    return $stmt->fetch() !== false;
+}
+
+/**
+ * Returns the public URL for a stored profile photo filename, or null if none exists.
+ */
+function profilePhotoUrl(?string $filename): ?string
+{
+    if ($filename === null || $filename === '') {
+        return null;
+    }
+
+    return BASE_URL . '/uploads/profiles/' . rawurlencode(basename($filename));
+}
+
+/**
+ * Safely deletes an existing profile photo file from uploads/profiles/.
+ */
+function deleteProfilePhotoFile(?string $filename): void
+{
+    if ($filename === null || $filename === '') {
+        return;
+    }
+
+    // basename() prevents any "../" path traversal from touching files outside uploads/profiles/.
+    $filePath = __DIR__ . '/../uploads/profiles/' . basename($filename);
+    if (is_file($filePath)) {
+        unlink($filePath);
+    }
+}
+
+/**
+ * Validates and saves an uploaded profile photo safely (JPG, PNG, or WebP, max 2 MB).
+ *
+ * @return array{filename: ?string, error: ?string}
+ */
+function handleProfilePhotoUpload(array $file, int $studentId, ?string $oldFilename = null): array
+{
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return ['filename' => null, 'error' => null];
+    }
+
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+        return ['filename' => null, 'error' => 'Upload failed. Please try a smaller image (max 2 MB).'];
+    }
+
+    if (($file['size'] ?? 0) > 2 * 1024 * 1024) {
+        return ['filename' => null, 'error' => 'Photo must be 2 MB or smaller.'];
+    }
+
+    $tmpPath = (string) ($file['tmp_name'] ?? '');
+    // Inspect real file bytes instead of trusting the filename or browser MIME header.
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mimeType = $finfo->file($tmpPath);
+
+    $allowedTypes = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+
+    if (!isset($allowedTypes[$mimeType])) {
+        return ['filename' => null, 'error' => 'Only JPG, PNG, or WebP images are allowed.'];
+    }
+
+    $uploadDir = __DIR__ . '/../uploads/profiles';
+    if (!is_dir($uploadDir)) {
+        mkdir($uploadDir, 0755, true);
+    }
+
+    // Generate a random server-side filename to prevent overwrites or path traversal.
+    $newFilename = 'student_' . $studentId . '_' . bin2hex(random_bytes(8)) . '.' . $allowedTypes[$mimeType];
+    if (!move_uploaded_file($tmpPath, $uploadDir . '/' . $newFilename)) {
+        return ['filename' => null, 'error' => 'Could not save the uploaded file. Please try again.'];
+    }
+
+    deleteProfilePhotoFile($oldFilename);
+
+    return ['filename' => $newFilename, 'error' => null];
+}
+
+/**
+ * Validates optional password reset/change fields shared by student and admin edit pages.
+ * Returns null password when both fields are left blank (meaning keep the current password).
+ *
+ * @return array{password: ?string, errors: array<string, string>}
+ */
+function validateOptionalPasswordUpdate(array $input): array
+{
+    $newPassword = (string) ($input['new_password'] ?? '');
+    $confirmPassword = (string) ($input['confirm_password'] ?? '');
+    $errors = [];
+
+    if ($newPassword === '' && $confirmPassword === '') {
+        return ['password' => null, 'errors' => []];
+    }
+
+    if (strlen($newPassword) < 6) {
+        $errors['new_password'] = 'Password must be at least 6 characters long.';
+    }
+    if ($confirmPassword !== $newPassword) {
+        $errors['confirm_password'] = 'Passwords do not match.';
+    }
+
+    return [
+        'password' => $errors === [] ? $newPassword : null,
+        'errors' => $errors,
+    ];
+}
