@@ -1,6 +1,10 @@
-# Environment & local secrets
+# Environment & local configuration
 .env
 .env.*
+config/local.php
+
+# Logs
+*.log
 
 # Uploaded student profile photos (keep the directory and .htaccess security rule)
 uploads/profiles/*

@@ -1,6 +1,7 @@
 -- =============================================================
--- Student Management System - Deployment Schema
--- Import this into an existing database (no CREATE DATABASE / USE).
+-- Student Management System - Database Schema
+-- Import this into an existing database with HeidiSQL or phpMyAdmin
+-- (no CREATE DATABASE or USE statements).
 -- =============================================================
 
 CREATE TABLE IF NOT EXISTS students (
