@@ -8,11 +8,45 @@ declare(strict_types=1);
  * in one place so every page behaves consistently without copy-pasting code.
  */
 
-// Base URL path in XAMPP (matches c:\xampp\htdocs\student-ms).
-// Using a constant makes links work reliably from both /index.php and /students/create.php.
-const BASE_URL = '/student-ms';
+/**
+ * Determines the app's base URL path automatically:
+ * - Uses BASE_URL env var if set
+ * - Returns '/student-ms' when running in XAMPP htdocs/student-ms
+ * - Returns '' when served from a domain root (e.g. Wasmer Edge)
+ */
+function detectBaseUrl(): string
+{
+    $envBase = getenv('BASE_URL');
+    if ($envBase !== false) {
+        return rtrim($envBase, '/');
+    }
 
-// Allowed gender options (matches the ENUM in database.sql).
+    $appRoot = realpath(__DIR__ . '/..');
+    $docRootRaw = (string) ($_SERVER['DOCUMENT_ROOT'] ?? '');
+    $docRoot = $docRootRaw !== '' ? realpath($docRootRaw) : false;
+
+    if ($appRoot === false || $docRoot === false) {
+        return '';
+    }
+
+    $appNorm = rtrim(str_replace('\\', '/', $appRoot), '/');
+    $docNorm = rtrim(str_replace('\\', '/', $docRoot), '/');
+
+    $matchesDocRoot = PHP_OS_FAMILY === 'Windows'
+        ? stripos($appNorm, $docNorm) === 0
+        : str_starts_with($appNorm, $docNorm);
+
+    if (!$matchesDocRoot) {
+        return '';
+    }
+
+    $relative = substr($appNorm, strlen($docNorm));
+    return $relative === '' ? '' : '/' . ltrim($relative, '/');
+}
+
+define('BASE_URL', detectBaseUrl());
+
+// Allowed gender options (matches the ENUM in schema.sql).
 const ALLOWED_GENDERS = ['Male', 'Female', 'Other'];
 
 /**
@@ -22,8 +56,10 @@ const ALLOWED_GENDERS = ['Male', 'Female', 'Other'];
 function ensureSession(): void
 {
     if (session_status() === PHP_SESSION_NONE) {
+        $isHttps = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
         session_set_cookie_params([
             'httponly' => true,
+            'secure' => $isHttps,
             'samesite' => 'Lax',
         ]);
         session_start();

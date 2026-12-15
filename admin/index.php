@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Admin Entry Point (/admin/)
  *
- * Accessible manually at http://localhost/student-ms/admin
+ * Accessible manually at /admin (e.g. http://localhost/student-ms/admin locally or https://your-domain/admin)
  * - When not signed in as admin: shows Admin Login (or First-Time Admin Setup)
  * - When signed in as admin: shows the Admin Students Dashboard
  */
