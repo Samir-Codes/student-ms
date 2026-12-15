@@ -195,11 +195,19 @@ require_once __DIR__ . '/header.php';
                 <div class="flex items-center gap-2.5">
                   <?php $photoUrl = profilePhotoUrl($student['profile_photo']); ?>
                   <?php if ($photoUrl !== null): ?>
-                    <img
-                      src="<?= e($photoUrl) ?>"
-                      alt="<?= e($student['name']) ?>"
-                      class="h-8 w-8 rounded-full object-cover border border-slate-200 shrink-0"
+                    <button
+                      type="button"
+                      data-photo-src="<?= e($photoUrl) ?>"
+                      data-photo-name="<?= e($student['name']) ?>"
+                      title="Click to view full photo"
+                      class="shrink-0 rounded-full focus:outline-none hover:ring-2 hover:ring-sky-500 transition"
                     >
+                      <img
+                        src="<?= e($photoUrl) ?>"
+                        alt="<?= e($student['name']) ?>"
+                        class="h-8 w-8 rounded-full object-cover border border-slate-200"
+                      >
+                    </button>
                   <?php else: ?>
                     <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-slate-600 text-xs font-semibold shrink-0">
                       <?= e(mb_strtoupper(mb_substr($student['name'], 0, 1))) ?>

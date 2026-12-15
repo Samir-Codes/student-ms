@@ -8,12 +8,11 @@ declare(strict_types=1);
  * the form HTML and validation error display across files.
  *
  * Expects: $values (array), $errors (array), $departments (array), $submitLabel (string)
- * Optional: $cancelUrl (string), $showPasswordFields (bool), $passwordLabel (string), $showPhotoUpload (bool)
+ * Optional: $cancelUrl (string), $showPasswordFields (bool), $passwordLabel (string)
  */
 $cancelUrl = $cancelUrl ?? (BASE_URL . '/admin/index.php');
 $showPasswordFields = $showPasswordFields ?? false;
 $passwordLabel = $passwordLabel ?? 'New Password';
-$showPhotoUpload = $showPhotoUpload ?? false;
 ?>
 <?php if ($errors !== []): ?>
   <div class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -21,25 +20,8 @@ $showPhotoUpload = $showPhotoUpload ?? false;
   </div>
 <?php endif; ?>
 
-<form method="POST" action=""<?= $showPhotoUpload ? ' enctype="multipart/form-data"' : '' ?> novalidate class="space-y-4">
+<form method="POST" action="" novalidate class="space-y-4">
   <?= csrfField() ?>
-  <?php if ($showPhotoUpload): ?>
-    <div class="pb-4 border-b border-slate-200">
-      <label for="photo" class="block text-sm font-medium text-slate-700 mb-1">
-        <i class="fa-solid fa-camera text-slate-400 mr-1" aria-hidden="true"></i>Choose Profile Photo <span class="text-slate-400 font-normal">(optional, JPG/PNG/WebP max 2 MB)</span>
-      </label>
-      <input
-        type="file"
-        id="photo"
-        name="photo"
-        accept="image/jpeg,image/png,image/webp"
-        class="text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
-      >
-      <?php if (isset($errors['photo'])): ?>
-        <p class="mt-1 text-xs text-red-600"><?= e($errors['photo']) ?></p>
-      <?php endif; ?>
-    </div>
-  <?php endif; ?>
 
   <div>
     <label for="name" class="block text-sm font-medium text-slate-700 mb-1">

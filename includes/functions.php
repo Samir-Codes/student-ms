@@ -376,7 +376,12 @@ function profilePhotoUrl(?string $filename): ?string
         return null;
     }
 
-    return BASE_URL . '/uploads/profiles/' . rawurlencode(basename($filename));
+    $safeName = basename($filename);
+    if (!is_file(__DIR__ . '/../uploads/profiles/' . $safeName)) {
+        return null;
+    }
+
+    return BASE_URL . '/uploads/profiles/' . rawurlencode($safeName);
 }
 
 /**
@@ -443,6 +448,29 @@ function handleProfilePhotoUpload(array $file, int $studentId, ?string $oldFilen
     deleteProfilePhotoFile($oldFilename);
 
     return ['filename' => $newFilename, 'error' => null];
+}
+
+/**
+ * Processes a quick profile photo upload, updates MySQL, and redirects with a flash message.
+ */
+function processQuickPhotoUpload(PDO $pdo, array $student, array $file, string $redirectPath): never
+{
+    $uploadResult = handleProfilePhotoUpload($file, (int) $student['id'], $student['profile_photo']);
+    if ($uploadResult['error'] !== null) {
+        setFlash('error', $uploadResult['error']);
+        redirect($redirectPath);
+    }
+
+    if ($uploadResult['filename'] !== null) {
+        $stmt = $pdo->prepare('UPDATE students SET profile_photo = :photo WHERE id = :id');
+        $stmt->execute([
+            'photo' => $uploadResult['filename'],
+            'id' => $student['id'],
+        ]);
+        setFlash('success', 'Profile picture updated!');
+    }
+
+    redirect($redirectPath);
 }
 
 /**

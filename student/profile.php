@@ -22,6 +22,11 @@ if ($student === null) {
     redirect('/student/login.php');
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    requireValidCsrf('/student/profile.php');
+    processQuickPhotoUpload($pdo, $student, $_FILES['photo'] ?? [], '/student/profile.php');
+}
+
 $photoUrl = profilePhotoUrl($student['profile_photo']);
 $pageTitle = 'My Profile - Student Management System';
 require_once __DIR__ . '/../includes/header.php';
@@ -30,20 +35,18 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="max-w-3xl mx-auto">
   <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
     <div class="flex flex-col sm:flex-row sm:items-center gap-6 pb-6 border-b border-slate-200">
-      <?php if ($photoUrl !== null): ?>
-        <img
-          src="<?= e($photoUrl) ?>"
-          alt="<?= e($student['name']) ?>"
-          class="h-24 w-24 rounded-full object-cover border-2 border-sky-200 shadow-sm shrink-0"
-        >
-      <?php else: ?>
-        <div class="h-24 w-24 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center text-3xl font-bold shrink-0">
-          <?= e(mb_strtoupper(mb_substr($student['name'], 0, 1))) ?>
-        </div>
-      <?php endif; ?>
+      <?php require __DIR__ . '/../includes/profile_photo_widget.php'; ?>
 
       <div class="flex-1 min-w-0">
         <h1 class="text-2xl font-bold text-slate-900"><?= e($student['name']) ?></h1>
+        <?php if ($photoUrl === null): ?>
+          <label
+            for="quickPhotoInput"
+            class="inline-block mt-1 text-sm font-bold text-sky-700 hover:text-sky-600 cursor-pointer"
+          >
+            Add Profile Picture
+          </label>
+        <?php endif; ?>
       </div>
 
       <a

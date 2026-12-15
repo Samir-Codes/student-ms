@@ -4,8 +4,8 @@ declare(strict_types=1);
 /**
  * Edit Student Profile Page
  *
- * Allows a logged-in student to update their name, phone, email,
- * gender, department, optional new password, and profile photo.
+ * Uses the same circle + "+" profile photo upload system as My Profile,
+ * plus Remove Profile Picture and form fields for updating student details.
  */
 
 require_once __DIR__ . '/../config/db.php';
@@ -28,12 +28,18 @@ $errors = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     requireValidCsrf('/student/edit.php');
-    if (($_POST['action'] ?? '') === 'remove_photo') {
+    $action = (string) ($_POST['action'] ?? '');
+
+    if ($action === 'upload_photo') {
+        processQuickPhotoUpload($pdo, $student, $_FILES['photo'] ?? [], '/student/edit.php');
+    }
+
+    if ($action === 'remove_photo') {
         deleteProfilePhotoFile($student['profile_photo']);
         $photoStmt = $pdo->prepare('UPDATE students SET profile_photo = NULL WHERE id = :id');
         $photoStmt->execute(['id' => $student['id']]);
 
-        setFlash('success', 'Profile photo removed.');
+        setFlash('success', 'Profile picture removed.');
         redirect('/student/edit.php');
     }
 
@@ -52,17 +58,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $passwordResult = validateOptionalPasswordUpdate($_POST);
     $newPassword = $passwordResult['password'];
     $errors = array_merge($errors, $passwordResult['errors']);
-
-    // Only attempt saving an uploaded photo if all other form fields passed validation.
-    $uploadedPhotoFilename = null;
-    if ($errors === [] && isset($_FILES['photo']) && $student['profile_photo'] === null) {
-        $uploadResult = handleProfilePhotoUpload($_FILES['photo'], (int) $student['id'], $student['profile_photo']);
-        if ($uploadResult['error'] !== null) {
-            $errors['photo'] = $uploadResult['error'];
-        } else {
-            $uploadedPhotoFilename = $uploadResult['filename'];
-        }
-    }
 
     if ($errors === []) {
         $setClauses = [
@@ -86,11 +81,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $params['password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
         }
 
-        if ($uploadedPhotoFilename !== null) {
-            $setClauses[] = 'profile_photo = :profile_photo';
-            $params['profile_photo'] = $uploadedPhotoFilename;
-        }
-
         $sql = 'UPDATE students SET ' . implode(', ', $setClauses) . ' WHERE id = :id';
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
@@ -108,7 +98,6 @@ $pageTitle = 'Edit My Profile - Student Management System';
 $submitLabel = 'Save Changes';
 $cancelUrl = BASE_URL . '/student/profile.php';
 $showPasswordFields = true;
-$showPhotoUpload = ($photoUrl === null);
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
@@ -124,36 +113,39 @@ require_once __DIR__ . '/../includes/header.php';
     </a>
   </div>
 
-  <?php if ($photoUrl !== null): ?>
-    <div class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <div class="flex items-center gap-3">
-        <img
-          src="<?= e($photoUrl) ?>"
-          alt="<?= e($student['name']) ?>"
-          class="h-14 w-14 rounded-full object-cover border border-slate-300"
+  <!-- Same circle + "+" photo upload widget as My Profile -->
+  <div class="mb-6 flex flex-wrap items-center gap-5 pb-6 border-b border-slate-200">
+    <?php require __DIR__ . '/../includes/profile_photo_widget.php'; ?>
+
+    <div class="flex-1 min-w-0">
+      <?php if ($photoUrl === null): ?>
+        <label
+          for="quickPhotoInput"
+          class="inline-block text-sm font-bold text-sky-700 hover:text-sky-600 cursor-pointer"
         >
-        <div>
-          <p class="text-sm font-medium text-slate-900">Profile Photo</p>
-          <p class="text-xs text-slate-500">Remove it if you want to upload a different photo.</p>
-        </div>
-      </div>
-      <form
-        method="POST"
-        action=""
-        data-confirm="Remove your current profile photo?"
-      >
-        <input type="hidden" name="action" value="remove_photo">
-        <?= csrfField() ?>
-        <button
-          type="submit"
-          class="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100 transition inline-flex items-center gap-1.5"
+          Add Profile Picture
+        </label>
+        <p class="text-xs text-slate-500 mt-1">Click the + icon to choose a JPG, PNG, or WebP image (max 2 MB).</p>
+      <?php else: ?>
+        <p class="text-sm font-bold text-slate-900 mb-2">Profile Picture</p>
+        <form
+          method="POST"
+          action=""
+          data-confirm="Remove your current profile picture?"
         >
-          <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
-          <span>Remove Photo</span>
-        </button>
-      </form>
+          <input type="hidden" name="action" value="remove_photo">
+          <?= csrfField() ?>
+          <button
+            type="submit"
+            class="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100 transition inline-flex items-center gap-1.5"
+          >
+            <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+            <span>Remove Profile Picture</span>
+          </button>
+        </form>
+      <?php endif; ?>
     </div>
-  <?php endif; ?>
+  </div>
 
   <?php require __DIR__ . '/../includes/student_form.php'; ?>
 </div>

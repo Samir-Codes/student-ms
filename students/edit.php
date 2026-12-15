@@ -114,14 +114,22 @@ require_once __DIR__ . '/../includes/header.php';
   <?php if ($photoUrl !== null): ?>
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
       <div class="flex items-center gap-3">
-        <img
-          src="<?= e($photoUrl) ?>"
-          alt="<?= e($student['name']) ?>"
-          class="h-14 w-14 rounded-full object-cover border border-slate-300"
+        <button
+          type="button"
+          data-photo-src="<?= e($photoUrl) ?>"
+          data-photo-name="<?= e($student['name']) ?>"
+          title="Click to view full photo"
+          class="shrink-0 rounded-full focus:outline-none hover:ring-2 hover:ring-sky-500 transition"
         >
+          <img
+            src="<?= e($photoUrl) ?>"
+            alt="<?= e($student['name']) ?>"
+            class="h-14 w-14 rounded-full object-cover border border-slate-300"
+          >
+        </button>
         <div>
           <p class="text-sm font-medium text-slate-900">Profile Photo</p>
-          <p class="text-xs text-slate-500">Uploaded by this student.</p>
+          <p class="text-xs text-slate-500">Click the photo to view full size.</p>
         </div>
       </div>
       <form
