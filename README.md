@@ -109,7 +109,7 @@ student-ms/
    - Student Login: `https://your-app.wasmer.app/`
    - Admin Login (manual URL): `https://your-app.wasmer.app/admin`
 
-> **Note on uploaded photos:** On edge/container runtimes, local filesystem storage in `uploads/profiles/` may be reset across redeployments or restarts, while database records in MySQL persist.
+> **Uploaded photos persistence:** `app.yaml` mounts a persistent Wasmer Edge volume named `uploads` at `/app/uploads/profiles` so student profile photos are kept across restarts and redeployments.
 
 ---
 
