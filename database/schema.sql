@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS students (
   gender ENUM('Male', 'Female', 'Other') NOT NULL,
   department VARCHAR(100) NOT NULL,
   password_hash VARCHAR(255) NULL DEFAULT NULL,
-  profile_photo VARCHAR(255) NULL DEFAULT NULL,
+  profile_picture MEDIUMBLOB NULL,
+  profile_picture_type VARCHAR(50) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

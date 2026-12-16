@@ -35,9 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'remove_photo') {
-        deleteProfilePhotoFile($student['profile_photo']);
-        $photoStmt = $pdo->prepare('UPDATE students SET profile_photo = NULL WHERE id = :id');
-        $photoStmt->execute(['id' => $student['id']]);
+        clearStudentProfilePicture($pdo, (int) $student['id']);
 
         setFlash('success', 'Profile picture removed.');
         redirect('/student/edit.php');
@@ -93,7 +91,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$photoUrl = profilePhotoUrl($student['profile_photo']);
+$hasPhoto = !empty($student['profile_picture_type']);
+$photoUrl = $hasPhoto ? studentImageUrl((int) $student['id']) : null;
 $pageTitle = 'Edit My Profile - Student Management System';
 $submitLabel = 'Save Changes';
 $cancelUrl = BASE_URL . '/student/profile.php';
@@ -125,7 +124,7 @@ require_once __DIR__ . '/../includes/header.php';
         >
           Add Profile Picture
         </label>
-        <p class="text-xs text-slate-500 mt-1">Click the + icon to choose a JPG, PNG, or WebP image (max 2 MB).</p>
+        <p class="text-xs text-slate-500 mt-1">Click the + icon to choose a JPEG, PNG, or WebP image (max 1 MB).</p>
       <?php else: ?>
         <p class="text-sm font-bold text-slate-900 mb-2">Profile Picture</p>
         <form

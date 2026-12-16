@@ -36,9 +36,7 @@ $errors = [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     requireValidCsrf('/students/edit.php?id=' . $id);
     if (($_POST['action'] ?? '') === 'remove_photo') {
-        deleteProfilePhotoFile($student['profile_photo']);
-        $photoStmt = $pdo->prepare('UPDATE students SET profile_photo = NULL WHERE id = :id');
-        $photoStmt->execute(['id' => $id]);
+        clearStudentProfilePicture($pdo, $id);
 
         setFlash('success', 'Profile photo removed for "' . $student['name'] . '".');
         redirect('/students/edit.php?id=' . $id);
@@ -95,7 +93,8 @@ $pageTitle = 'Edit Student - Student Management System';
 $submitLabel = 'Update Student';
 $showPasswordFields = true;
 $passwordLabel = 'Set / Reset Password';
-$photoUrl = profilePhotoUrl($student['profile_photo']);
+$hasPhoto = !empty($student['profile_picture_type']);
+$photoUrl = $hasPhoto ? studentImageUrl($id) : null;
 require_once __DIR__ . '/../includes/header.php';
 ?>
 

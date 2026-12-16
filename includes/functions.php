@@ -49,6 +49,10 @@ define('BASE_URL', detectBaseUrl());
 // Allowed gender options (matches the ENUM in schema.sql).
 const ALLOWED_GENDERS = ['Male', 'Female', 'Other'];
 
+// Allowed MIME types and max byte size (1 MB) for database-stored profile pictures.
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_PROFILE_IMAGE_BYTES = 1048576;
+
 /**
  * Starts the PHP session if it hasn't been started yet.
  * Must run before any HTML is sent to the browser.
@@ -239,7 +243,7 @@ function parsePositiveId(mixed $rawId): ?int
 function findStudentById(PDO $pdo, int $id): ?array
 {
     $stmt = $pdo->prepare(
-        'SELECT id, name, email, phone, gender, department, profile_photo, created_at
+        'SELECT id, name, email, phone, gender, department, profile_picture_type, created_at
          FROM students
          WHERE id = :id
          LIMIT 1'
@@ -368,109 +372,108 @@ function departmentNameExists(PDO $pdo, string $name, ?int $excludeId = null): b
 }
 
 /**
- * Returns the public URL for a stored profile photo filename, or null if none exists.
+ * Builds the image.php URL for a student's profile picture (with cache-busting after updates).
  */
-function profilePhotoUrl(?string $filename): ?string
+function studentImageUrl(int $studentId): string
 {
-    if ($filename === null || $filename === '') {
-        return null;
+    $url = BASE_URL . '/image.php?id=' . $studentId;
+    if (isset($_SESSION['photo_v'][$studentId])) {
+        $url .= '&v=' . (int) $_SESSION['photo_v'][$studentId];
     }
 
-    $safeName = basename($filename);
-    if (!is_file(__DIR__ . '/../uploads/profiles/' . $safeName)) {
-        return null;
-    }
-
-    return BASE_URL . '/uploads/profiles/' . rawurlencode($safeName);
+    return $url;
 }
 
 /**
- * Safely deletes an existing profile photo file from uploads/profiles/.
- */
-function deleteProfilePhotoFile(?string $filename): void
-{
-    if ($filename === null || $filename === '') {
-        return;
-    }
-
-    // basename() prevents any "../" path traversal from touching files outside uploads/profiles/.
-    $filePath = __DIR__ . '/../uploads/profiles/' . basename($filename);
-    if (is_file($filePath)) {
-        unlink($filePath);
-    }
-}
-
-/**
- * Validates and saves an uploaded profile photo safely (JPG, PNG, or WebP, max 2 MB).
+ * Validates an uploaded image (JPEG, PNG, or WebP, max 1 MB) using real file bytes
+ * via finfo and returns its binary contents + detected MIME type.
  *
- * @return array{filename: ?string, error: ?string}
+ * @return array{data: ?string, type: ?string, error: ?string}
  */
-function handleProfilePhotoUpload(array $file, int $studentId, ?string $oldFilename = null): array
+function validateAndReadProfilePicture(array $file): array
 {
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-        return ['filename' => null, 'error' => null];
+    $errorCode = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($errorCode === UPLOAD_ERR_NO_FILE) {
+        return ['data' => null, 'type' => null, 'error' => null];
     }
 
-    if ($file['error'] !== UPLOAD_ERR_OK) {
-        return ['filename' => null, 'error' => 'Upload failed. Please try a smaller image (max 2 MB).'];
+    if ($errorCode === UPLOAD_ERR_INI_SIZE || $errorCode === UPLOAD_ERR_FORM_SIZE) {
+        return ['data' => null, 'type' => null, 'error' => 'Photo is too large. Maximum allowed size is 1 MB.'];
     }
 
-    if (($file['size'] ?? 0) > 2 * 1024 * 1024) {
-        return ['filename' => null, 'error' => 'Photo must be 2 MB or smaller.'];
+    if ($errorCode !== UPLOAD_ERR_OK) {
+        return ['data' => null, 'type' => null, 'error' => 'Upload failed. Please try again with an image up to 1 MB.'];
+    }
+
+    if (($file['size'] ?? 0) > MAX_PROFILE_IMAGE_BYTES) {
+        return ['data' => null, 'type' => null, 'error' => 'Photo is too large. Maximum allowed size is 1 MB.'];
     }
 
     $tmpPath = (string) ($file['tmp_name'] ?? '');
-    // Inspect real file bytes instead of trusting the filename or browser MIME header.
+    if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+        return ['data' => null, 'type' => null, 'error' => 'Invalid uploaded file.'];
+    }
+
+    // Detect the real MIME type from file bytes instead of trusting $_FILES['type'] or filename extension.
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mimeType = $finfo->file($tmpPath);
 
-    $allowedTypes = [
-        'image/jpeg' => 'jpg',
-        'image/png' => 'png',
-        'image/webp' => 'webp',
-    ];
-
-    if (!isset($allowedTypes[$mimeType])) {
-        return ['filename' => null, 'error' => 'Only JPG, PNG, or WebP images are allowed.'];
+    if (!is_string($mimeType) || !in_array($mimeType, ALLOWED_IMAGE_TYPES, true)) {
+        return ['data' => null, 'type' => null, 'error' => 'Invalid image type. Only JPEG, PNG, and WebP images are allowed.'];
     }
 
-    $uploadDir = __DIR__ . '/../uploads/profiles';
-    if (!is_dir($uploadDir)) {
-        mkdir($uploadDir, 0755, true);
+    $binaryData = file_get_contents($tmpPath);
+    if ($binaryData === false || $binaryData === '') {
+        return ['data' => null, 'type' => null, 'error' => 'Could not read the uploaded image.'];
     }
 
-    // Generate a random server-side filename to prevent overwrites or path traversal.
-    $newFilename = 'student_' . $studentId . '_' . bin2hex(random_bytes(8)) . '.' . $allowedTypes[$mimeType];
-    if (!move_uploaded_file($tmpPath, $uploadDir . '/' . $newFilename)) {
-        return ['filename' => null, 'error' => 'Could not save the uploaded file. Please try again.'];
-    }
-
-    deleteProfilePhotoFile($oldFilename);
-
-    return ['filename' => $newFilename, 'error' => null];
+    return ['data' => $binaryData, 'type' => $mimeType, 'error' => null];
 }
 
 /**
- * Processes a quick profile photo upload, updates MySQL, and redirects with a flash message.
+ * Saves an uploaded profile picture into MySQL using PDO::PARAM_LOB and redirects with feedback.
  */
 function processQuickPhotoUpload(PDO $pdo, array $student, array $file, string $redirectPath): never
 {
-    $uploadResult = handleProfilePhotoUpload($file, (int) $student['id'], $student['profile_photo']);
+    $uploadResult = validateAndReadProfilePicture($file);
     if ($uploadResult['error'] !== null) {
         setFlash('error', $uploadResult['error']);
         redirect($redirectPath);
     }
 
-    if ($uploadResult['filename'] !== null) {
-        $stmt = $pdo->prepare('UPDATE students SET profile_photo = :photo WHERE id = :id');
-        $stmt->execute([
-            'photo' => $uploadResult['filename'],
-            'id' => $student['id'],
-        ]);
+    if ($uploadResult['data'] !== null && $uploadResult['type'] !== null) {
+        $studentId = (int) $student['id'];
+        $stmt = $pdo->prepare(
+            'UPDATE students
+             SET profile_picture = :picture,
+                 profile_picture_type = :mime_type
+             WHERE id = :id'
+        );
+        $stmt->bindValue(':picture', $uploadResult['data'], PDO::PARAM_LOB);
+        $stmt->bindValue(':mime_type', $uploadResult['type'], PDO::PARAM_STR);
+        $stmt->bindValue(':id', $studentId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $_SESSION['photo_v'][$studentId] = time();
         setFlash('success', 'Profile picture updated!');
     }
 
     redirect($redirectPath);
+}
+
+/**
+ * Clears a student's stored profile picture from MySQL.
+ */
+function clearStudentProfilePicture(PDO $pdo, int $studentId): void
+{
+    $stmt = $pdo->prepare(
+        'UPDATE students
+         SET profile_picture = NULL,
+             profile_picture_type = NULL
+         WHERE id = :id'
+    );
+    $stmt->execute(['id' => $studentId]);
+    $_SESSION['photo_v'][$studentId] = time();
 }
 
 /**

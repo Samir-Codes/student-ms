@@ -27,7 +27,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     processQuickPhotoUpload($pdo, $student, $_FILES['photo'] ?? [], '/student/profile.php');
 }
 
-$photoUrl = profilePhotoUrl($student['profile_photo']);
+$hasPhoto = !empty($student['profile_picture_type']);
+$photoUrl = $hasPhoto ? studentImageUrl((int) $student['id']) : null;
 $pageTitle = 'My Profile - Student Management System';
 require_once __DIR__ . '/../includes/header.php';
 ?>

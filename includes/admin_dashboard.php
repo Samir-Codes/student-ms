@@ -61,8 +61,8 @@ $totalPages = max(1, (int) ceil($totalStudents / $perPage));
 $page = min($requestedPage, $totalPages);
 $offset = ($page - 1) * $perPage;
 
-// Step 2: Fetch only the current page's slice of students.
-$dataSql = "SELECT id, name, phone, email, gender, department, profile_photo, created_at
+// Step 2: Fetch only the current page's slice of students (never select profile_picture BLOB in list queries).
+$dataSql = "SELECT id, name, phone, email, gender, department, profile_picture_type, created_at
             FROM students
             {$whereSql}
             ORDER BY id DESC
@@ -193,8 +193,11 @@ require_once __DIR__ . '/header.php';
               <td class="px-4 py-3 font-mono text-xs text-slate-500"><?= e((string) $student['id']) ?></td>
               <td class="px-4 py-3 font-medium text-slate-900">
                 <div class="flex items-center gap-2.5">
-                  <?php $photoUrl = profilePhotoUrl($student['profile_photo']); ?>
-                  <?php if ($photoUrl !== null): ?>
+                  <?php
+                    $hasPhoto = !empty($student['profile_picture_type']);
+                    $photoUrl = studentImageUrl((int) $student['id']);
+                  ?>
+                  <?php if ($hasPhoto): ?>
                     <button
                       type="button"
                       data-photo-src="<?= e($photoUrl) ?>"
@@ -209,9 +212,11 @@ require_once __DIR__ . '/header.php';
                       >
                     </button>
                   <?php else: ?>
-                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-slate-600 text-xs font-semibold shrink-0">
-                      <?= e(mb_strtoupper(mb_substr($student['name'], 0, 1))) ?>
-                    </span>
+                    <img
+                      src="<?= e($photoUrl) ?>"
+                      alt="<?= e($student['name']) ?>"
+                      class="h-8 w-8 rounded-full object-cover border border-slate-200 shrink-0"
+                    >
                   <?php endif; ?>
                   <span><?= highlightMatch($student['name'], $search) ?></span>
                 </div>

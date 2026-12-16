@@ -36,8 +36,5 @@ if ($student === null) {
 $stmt = $pdo->prepare('DELETE FROM students WHERE id = :id');
 $stmt->execute(['id' => $id]);
 
-// Clean up the student's uploaded photo file if they had one.
-deleteProfilePhotoFile($student['profile_photo']);
-
 setFlash('success', 'Student "' . $student['name'] . '" was deleted.');
 redirect('/admin/index.php');

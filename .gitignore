@@ -6,10 +6,6 @@ config/local.php
 # Logs
 *.log
 
-# Uploaded student profile photos (keep the directory and .htaccess security rule)
-uploads/profiles/*
-!uploads/profiles/.htaccess
-
 # IDE & editor files
 .vscode/
 .idea/

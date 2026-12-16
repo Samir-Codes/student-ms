@@ -9,8 +9,8 @@ A beginner-friendly **Student Management System** built with plain **PHP 8**, **
 ### Student Portal
 - **Student Login (`/`)**: Visitors land directly on Student Login (`student/login.php`) and sign in using their registered phone number and password.
 - **Student Registration (`student/register.php`)**: Register with Full Name, unique 11-digit Phone Number, optional Email, Gender, Department, and Password.
-- **Student Profile (`student/profile.php`)**: View all registered details and profile picture (or initials avatar).
-- **Edit Profile (`student/edit.php`)**: Update name, phone, email, gender, department, optionally change password, and upload or remove a profile photo (JPG, PNG, or WebP up to 2 MB).
+- **Student Profile (`student/profile.php`)**: View all registered details and upload/view your profile picture.
+- **Edit Profile (`student/edit.php`)**: Update name, phone, email, gender, department, optionally change password, and upload or remove a profile photo (JPEG, PNG, or WebP up to 1 MB, stored in MySQL and served via `image.php`).
 
 ### Admin Panel
 - **Manual-URL Admin Login (`/admin`)**: No Admin Login button is shown in the public UI; admins navigate directly to `/admin`.
@@ -27,7 +27,7 @@ A beginner-friendly **Student Management System** built with plain **PHP 8**, **
 - **`password_hash()` & `password_verify()`** for both admin and student passwords
 - **CSRF tokens** (`csrfField()` / `requireValidCsrf()`) on every `POST` form
 - **Session hardening** (`httponly`, `samesite=Lax`, `session_regenerate_id(true)` on login)
-- **Server-side validation** and `finfo` byte-level MIME checks for uploaded photos (`uploads/profiles/.htaccess` blocks script execution)
+- **Server-side validation** and `finfo` byte-level MIME checks for uploaded photos stored in MySQL `MEDIUMBLOB` and served securely by `image.php`
 
 ---
 
@@ -40,6 +40,7 @@ student-ms/
 ├── config/
 │   └── db.php                # PDO connection using getenv() with XAMPP fallbacks
 ├── database/
+│   ├── migration_profile_picture.sql # Adds profile_picture columns to existing DB
 │   └── schema.sql            # Tables & seed data (no CREATE DATABASE / USE)
 ├── departments/
 │   ├── index.php             # List & add departments
@@ -52,6 +53,7 @@ student-ms/
 │   ├── footer.php            # Shared footer & delete confirmation script
 │   ├── functions.php         # Validation, escaping, CSRF, BASE_URL detection, photo helpers
 │   ├── header.php            # Shared head (Tailwind + Font Awesome CDNs) & navbar
+│   ├── profile_photo_widget.php # Shared circle + quick-upload widget
 │   └── student_form.php      # Shared student form fields
 ├── student/
 │   ├── login.php             # Student login page
@@ -62,10 +64,9 @@ student-ms/
 │   ├── create.php            # Admin: add student
 │   ├── edit.php              # Admin: edit student, reset password, remove photo
 │   └── delete.php            # Admin: delete student (POST-only)
-├── uploads/
-│   └── profiles/.htaccess    # Blocks PHP execution in uploaded images folder
 ├── .gitignore
 ├── database.sql              # Full local schema (includes CREATE DATABASE student_ms)
+├── image.php                 # Streams profile pictures from MySQL (or default SVG avatar)
 ├── index.php                 # Root router (Student Login / Profile / Admin)
 ├── logout.php                # POST-only logout for students and admins
 └── README.md
@@ -93,8 +94,8 @@ student-ms/
 
 ## Deploy on Wasmer Edge from GitHub
 
-1. **Push to GitHub:** Make sure `c:\xampp\htdocs\student-ms` is the repository root (`index.php` and `admin/` at the top level) and push your code to GitHub (`.gitignore` excludes `.env`, logs, IDE files, and local uploaded photos).
-2. **Import `database/schema.sql` with HeidiSQL:**
+1. **Push to GitHub:** Make sure `c:\xampp\htdocs\student-ms` is the repository root (`index.php` and `admin/` at the top level) and push your code to GitHub (`.gitignore` excludes `.env`, logs, and IDE files).
+2. **Import `database/schema.sql` with HeidiSQL (or run `database/migration_profile_picture.sql` on an existing DB):**
    - Connect HeidiSQL to your hosted MySQL database.
    - Select your existing database and run/import `database/schema.sql` (it contains no `CREATE DATABASE` or `USE` lines).
 3. **Configure Environment Variables in Wasmer Edge:**
@@ -109,7 +110,7 @@ student-ms/
    - Student Login: `https://your-app.wasmer.app/`
    - Admin Login (manual URL): `https://your-app.wasmer.app/admin`
 
-> **Uploaded photos persistence:** `app.yaml` mounts a persistent Wasmer Edge volume named `uploads` at `/app/uploads/profiles` so student profile photos are kept across restarts and redeployments.
+> **Uploaded photos persistence:** Profile pictures are stored directly in MySQL (`profile_picture MEDIUMBLOB` and `profile_picture_type`) and served via `image.php`, so they persist across Wasmer Edge restarts and deployments.
 
 ---
 
