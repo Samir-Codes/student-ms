@@ -427,7 +427,96 @@ function validateAndReadProfilePicture(array $file): array
         return ['data' => null, 'type' => null, 'error' => 'Could not read the uploaded image.'];
     }
 
-    return ['data' => $binaryData, 'type' => $mimeType, 'error' => null];
+    $resized = resizeProfilePictureIfPossible($binaryData, $mimeType, $tmpPath);
+
+    return ['data' => $resized['data'], 'type' => $resized['type'], 'error' => null];
+}
+
+/**
+ * Resizes an uploaded image proportionally to fit within 400x400 when PHP's GD
+ * extension is available, keeping aspect ratio, transparency, and EXIF rotation.
+ * Falls back safely to the original bytes if GD is not enabled.
+ *
+ * @return array{data: string, type: string}
+ */
+function resizeProfilePictureIfPossible(string $binaryData, string $mimeType, string $tmpPath = '', int $maxDimension = 400): array
+{
+    if (!extension_loaded('gd') || !function_exists('imagecreatefromstring')) {
+        return ['data' => $binaryData, 'type' => $mimeType];
+    }
+
+    $source = @imagecreatefromstring($binaryData);
+    if ($source === false) {
+        return ['data' => $binaryData, 'type' => $mimeType];
+    }
+
+    // Fix rotated phone camera JPEGs when EXIF extension is available.
+    if ($mimeType === 'image/jpeg' && $tmpPath !== '' && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($tmpPath);
+        $orientation = (int) ($exif['Orientation'] ?? 1);
+        $rotated = match ($orientation) {
+            3 => imagerotate($source, 180, 0),
+            6 => imagerotate($source, -90, 0),
+            8 => imagerotate($source, 90, 0),
+            default => false,
+        };
+        if ($rotated !== false) {
+            $source = $rotated;
+        }
+    }
+
+    $origWidth = imagesx($source);
+    $origHeight = imagesy($source);
+    if ($origWidth <= 0 || $origHeight <= 0) {
+        return ['data' => $binaryData, 'type' => $mimeType];
+    }
+
+    // Keep original dimensions if already <= 400x400, otherwise scale down proportionally.
+    $scale = min(1.0, $maxDimension / max($origWidth, $origHeight));
+    $targetWidth = max(1, (int) round($origWidth * $scale));
+    $targetHeight = max(1, (int) round($origHeight * $scale));
+
+    $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
+    if ($canvas === false) {
+        return ['data' => $binaryData, 'type' => $mimeType];
+    }
+
+    if ($mimeType === 'image/png' || $mimeType === 'image/webp') {
+        imagealphablending($canvas, false);
+        imagesavealpha($canvas, true);
+        $transparent = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+        imagefilledrectangle($canvas, 0, 0, $targetWidth, $targetHeight, $transparent);
+    }
+
+    if (!imagecopyresampled($canvas, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $origWidth, $origHeight)) {
+        return ['data' => $binaryData, 'type' => $mimeType];
+    }
+
+    // Capture the encoded image output into memory instead of writing temp files to disk.
+    ob_start();
+    $encodedType = $mimeType;
+    $ok = false;
+
+    if ($mimeType === 'image/webp' && function_exists('imagewebp')) {
+        $ok = imagewebp($canvas, null, 85);
+    } elseif ($mimeType === 'image/png' && function_exists('imagepng')) {
+        $ok = imagepng($canvas, null, 6);
+    } elseif (function_exists('imagejpeg')) {
+        $encodedType = 'image/jpeg';
+        $ok = imagejpeg($canvas, null, 85);
+    }
+
+    $output = ob_get_clean();
+    if (!$ok || !is_string($output) || $output === '') {
+        return ['data' => $binaryData, 'type' => $mimeType];
+    }
+
+    // Keep the smaller version if the original was already <= 400x400 and smaller on disk.
+    if ($scale === 1.0 && strlen($binaryData) <= strlen($output)) {
+        return ['data' => $binaryData, 'type' => $mimeType];
+    }
+
+    return ['data' => $output, 'type' => $encodedType];
 }
 
 /**
